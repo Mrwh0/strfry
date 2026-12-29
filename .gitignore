@@ -8,3 +8,9 @@
 /seeds/
 node_modules/
 .DS_Store
+
+# Local credentials and operator notes
+.env
+.env.*
+!.env.example
+/AGENTS.scp
