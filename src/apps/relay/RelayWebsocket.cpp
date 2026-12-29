@@ -57,11 +57,12 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
     tempBuf.reserve(cfg().events__maxEventSize + MAX_SUBID_SIZE + 100);
 
 
-    auto supportedNips = []{
+    auto supportedNips = [](bool searchReady){
         tao::json::value output = tao::json::value::array({ 1, 2, 4, 9, 11, 28, 40, 59, 70 });
 
         if (cfg().relay__auth__enabled && cfg().relay__auth__serviceUrl.size() > 0) output.push_back(42);
         if (cfg().relay__maxFilterLimitCount > 0) output.push_back(45);
+        if (searchReady) output.push_back(50);
         if (cfg().relay__negentropy__enabled) output.push_back(77);
 
         std::sort(output.get_array().begin(), output.get_array().end());
@@ -71,6 +72,8 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
         try {
             auto parsed = tao::json::from_string(cfg().relay__info__nips);
             if (!parsed.is_array()) throw herr("not an array");
+            // An explicit list may opt out of search, but cannot promise an unavailable index.
+            if (!searchReady) std::erase(parsed.get_array(), tao::json::value(50));
             output = parsed;
         } catch (std::exception &e) {
             LE << "Unable to parse config param relay.info.nips, using default: " << e.what();
@@ -79,8 +82,9 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
         return output;
     };
 
-    auto getServerInfoHttpResponse = [&supportedNips, ver = uint64_t(0), rendered = std::string("")]() mutable {
-        if (ver != cfg().version()) {
+    auto getServerInfoHttpResponse = [this, &supportedNips, ver = uint64_t(0), ready = false, rendered = std::string("")]() mutable {
+        bool searchReady = searchProvider->healthy();
+        if (ver != cfg().version() || ready != searchReady) {
             auto maybeNpub = [](std::string_view sv){
                 if (sv.starts_with("npub1")) {
                     return to_hex(decodeBech32Simple(sv));
@@ -90,7 +94,7 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
             };
 
             tao::json::value nip11 = tao::json::value({
-                { "supported_nips", supportedNips() },
+                { "supported_nips", supportedNips(searchReady) },
                 { "software", "git+https://github.com/hoytech/strfry.git" },
                 { "version", APP_GIT_VERSION },
                 { "negentropy", negentropy::PROTOCOL_VERSION - 0x60 },
@@ -112,14 +116,16 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
             if (cfg().relay__info__terms.size()) nip11["terms_of_service"] = cfg().relay__info__terms;
 
             rendered = preGenerateHttpResponse("application/json", tao::json::to_string(nip11));
+            ready = searchReady;
             ver = cfg().version();
         }
 
         return std::string_view(rendered); // memory only valid until next call
     };
 
-    auto getLandingPageHttpResponse = [&supportedNips, &serverStart, ver = uint64_t(0), lastUpdate = uint64_t(0), rendered = std::string("")]() mutable {
-        if (ver != cfg().version() || (uint64_t)::time(nullptr) - lastUpdate > 3600) {
+    auto getLandingPageHttpResponse = [this, &supportedNips, &serverStart, ver = uint64_t(0), ready = false, lastUpdate = uint64_t(0), rendered = std::string("")]() mutable {
+        bool searchReady = searchProvider->healthy();
+        if (ver != cfg().version() || ready != searchReady || (uint64_t)::time(nullptr) - lastUpdate > 3600) {
             auto maybeUrl = [](std::string_view inp){
                 if (inp.starts_with("http://") || inp.starts_with("https://")) {
                     std::string output = "<a href=\"";
@@ -149,9 +155,10 @@ void RelayServer::runWebsocket(ThreadPool<MsgWebsocket>::Thread &thr) {
                 std::function<std::string(std::string_view)> maybeUrl;
                 std::function<std::string(std::string_view)> maybeNpub;
                 uint64_t uptime;
-            } ctx = { tao::json::to_string(supportedNips()), APP_GIT_VERSION, negentropy::PROTOCOL_VERSION - 0x60, maybeUrl, maybeNpub, (uint64_t)::time(nullptr) - serverStart };
+            } ctx = { tao::json::to_string(supportedNips(searchReady)), APP_GIT_VERSION, negentropy::PROTOCOL_VERSION - 0x60, maybeUrl, maybeNpub, (uint64_t)::time(nullptr) - serverStart };
 
             rendered = preGenerateHttpResponse("text/html", ::strfrytmpl::landing(ctx).str);
+            ready = searchReady;
             ver = cfg().version();
             lastUpdate = ::time(nullptr);
         }

@@ -224,6 +224,14 @@ void RelayServer::ingesterProcessReq(lmdb::txn &txn, RelayServerCtx &rsctx, uint
     }
 
     NostrFilterGroup filterGroup = NostrFilterGroup::fromReq(arr, maxFilterLimit);
+    for (const auto &filter : filterGroup.filters) {
+        if (!filter.hasSearch()) continue;
+        if (countOnly) throw herr("search is only supported for REQ");
+        if (!searchProvider->healthy()) {
+            sendClosedError(connId, outSubIdStr, "unsupported: search is not ready");
+            return;
+        }
+    }
 
     try {
         rsctx.filterValidator.validate(filterGroup);
@@ -351,6 +359,7 @@ void RelayServer::ingesterProcessNegentropy(lmdb::txn &txn, RelayServerCtx &rsct
 
         auto filterJson = vals[2];
         if (!filterJson.is_object()) throw herr("negentropy filter must be an object");
+        if (filterJson.find("search")) throw herr("search is only supported for REQ");
 
         NostrFilterGroup filter(filterJson, maxFilterLimit);
 

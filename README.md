@@ -6,6 +6,7 @@ strfry is a relay for the [nostr protocol](https://github.com/nostr-protocol/nos
 
 * Supports most applicable NIPs: 1, 2, 4, 9, 11, 28, 40, 42, 45, 70, 77
 * No external database required: All data is stored locally on the filesystem in LMDB
+* Optional [NIP-50 product search](docs/search.md) using the same LMDB environment
 * Hot reloading of config file: No server restart needed for many config param changes
 * Zero downtime restarts, for upgrading binary without impacting users
 * Websocket compression using permessage-deflate with optional sliding window, when supported by clients. Optional on-disk compression using zstd dictionaries.
