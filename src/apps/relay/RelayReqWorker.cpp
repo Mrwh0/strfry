@@ -8,6 +8,9 @@ void RelayServer::runReqWorker(ThreadPool<MsgReqWorker>::Thread &thr) {
     QueryScheduler queries;
     flat_hash_map<uint64_t, Bytes32> connIdToAuthedPubkey;
 
+    // Wire up search provider for NIP-50 support
+    queries.searchProvider = searchProvider.get();
+
     queries.onEvent = [&](lmdb::txn &txn, const auto &sub, uint64_t levId, std::string_view eventPayload){
         if (sub.countOnly) return;
         auto it = connIdToAuthedPubkey.find(sub.connId);
